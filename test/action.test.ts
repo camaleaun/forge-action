@@ -278,9 +278,11 @@ describe('given the build action supports Windows', () => {
     assert.match(joined, /WixToolset\.UI\.wixext\/4\.\d+\.\d+/);
   });
 
-  it('when the files are packaged, then the .zip, the .msi and the .exe carry the platform, the architecture and the suffix', () => {
-    assert.ok(joined.includes('cpack -C Release -G "ZIP;INNOSETUP;WIX" --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"'));
-    assert.ok(joined.includes('${name}-${version}-windows-${arch}${suffix}".{zip,msi,exe}'));
+  it('when the files are packaged, then the program itself is the .exe, CPack makes only the .msi, and both carry the platform, the architecture and the suffix', () => {
+    assert.ok(joined.includes('cpack -C Release -G WIX --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"'));
+    assert.ok(joined.includes('file="${name}-${version}-windows-${arch}${suffix}"'));
+    assert.ok(joined.includes('mv "$temp/forge-out/${file}.exe" "$temp/forge-cpack/${file}.msi" dist/'));
+    assert.doesNotMatch(joined, /inno|zip/i);
     for (const glob of ['dist/*.msi', 'dist/*.exe']) assert.ok(text.includes(glob), glob);
   });
 
@@ -290,8 +292,8 @@ describe('given the build action supports Windows', () => {
 
   it('when the README and the self-test are read, then they cover Windows on x64 and arm64', () => {
     const readme = readFileSync('README.md', 'utf8');
-    for (const word of ['target: windows', 'windows-2025', 'windows-11-arm', 'dist-windows-x86_64', '.msi', 'SmartScreen']) assert.ok(readme.includes(word), word);
+    for (const word of ['target: windows', 'windows-2025', 'windows-11-arm', 'dist-windows-x86_64', '.msi', 'SmartScreen', '--forge-install --quiet']) assert.ok(readme.includes(word), word);
     const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
-    for (const word of ['target: windows', 'windows-2025', 'windows-11-arm']) assert.ok(selfTest.includes(word), word);
+    for (const word of ['target: windows', 'windows-2025', 'windows-11-arm', '--forge-install', '--forge-uninstall']) assert.ok(selfTest.includes(word), word);
   });
 });

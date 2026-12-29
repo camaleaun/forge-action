@@ -243,7 +243,7 @@ runs:
     - name: Install the .msi tool (Windows)
       if: inputs.target == 'windows'
       shell: bash
-      # Visual C++, CMake, .NET and Inno Setup come with the runner. WiX 6 and later ask for a license fee, so it stays at 4.
+      # Visual C++, CMake and .NET come with the runner. WiX 6 and later ask for a license fee, so it stays at 4.
       run: |
         dotnet tool update --global wix --version 4.0.4
         tools="$(cygpath -u "$USERPROFILE")/.dotnet/tools"
@@ -267,7 +267,7 @@ runs:
         temp="$(cygpath -m "$RUNNER_TEMP")"
         cmake -S "$temp/forge-src" -B "$temp/forge-out" -DFORGE_VARIANT="$LOCALE"
         cmake --build "$temp/forge-out" --config Release
-    - name: Package zip, msi and exe (Windows)
+    - name: Package exe and msi (Windows)
       if: inputs.target == 'windows'
       id: package-windows
       shell: bash
@@ -286,8 +286,10 @@ runs:
           *) echo "unsupported architecture $RUNNER_ARCH_NAME" >&2; exit 1 ;;
         esac
         mkdir -p dist
-        cpack -C Release -G "ZIP;INNOSETUP;WIX" --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"
-        mv "$temp/forge-cpack/${name}-${version}-windows-${arch}${suffix}".{zip,msi,exe} dist/
+        # The .exe is the program itself, which installs itself; the .msi is for the whole machine.
+        cpack -C Release -G WIX --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"
+        file="${name}-${version}-windows-${arch}${suffix}"
+        mv "$temp/forge-out/${file}.exe" "$temp/forge-cpack/${file}.msi" dist/
         # Language packs (if the app has languages/) are release files too.
         # A language variant does not ship them again: the default build does.
         if [ -z "$LOCALE" ] && compgen -G "$temp/forge-src/lang/*.lang" > /dev/null; then

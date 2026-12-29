@@ -2,7 +2,7 @@
 
 GitHub Actions for [forge](https://github.com/camaleaun/forge) apps.
 
-Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.AppImage`, `.snap`) and Windows (x86_64 and arm64: `.exe` and `.msi` installers + portable `.zip`).
+Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.AppImage`, `.snap`) and Windows (x86_64 and arm64: `.exe` that installs itself + `.msi`).
 
 ## Build and package
 
@@ -57,13 +57,12 @@ jobs:
 
 ## Windows
 
-`target: windows` runs on `windows-2025` (x86_64) and `windows-11-arm` (arm64). It runs `forge build --target windows`, builds with the Visual C++ of the runner and packages with CPack, Inno Setup (from the runner) and WiX 4 (installed by the action). Files in `dist/`:
+`target: windows` runs on `windows-2025` (x86_64) and `windows-11-arm` (arm64). It runs `forge build --target windows`, builds with the Visual C++ of the runner and packages the `.msi` with CPack and WiX 4 (installed by the action). Files in `dist/`:
 
 | File | What it is |
 |---|---|
-| `<app>-<version>-windows-<x86_64\|arm64>.exe` | Installer for the current user, no administrator needed |
+| `<app>-<version>-windows-<x86_64\|arm64>.exe` | The app itself: runs without installing, or installs, updates and removes itself for the current user, no administrator needed (`--forge-install --quiet` does it without questions). Windows 10 or newer |
 | `<app>-<version>-windows-<x86_64\|arm64>.msi` | Installer for the whole machine, needs an administrator |
-| `<app>-<version>-windows-<x86_64\|arm64>.zip` | Portable: one program, nothing to install |
 
 The files are not signed: Windows shows a SmartScreen warning for a downloaded file (**More info**, then **Run anyway**).
 
@@ -72,7 +71,7 @@ The files are not signed: Windows shows a SmartScreen warning for a downloaded f
           - { os: windows-11-arm, target: windows, artifact: dist-windows-arm64 }
 ```
 
-With `target: windows` in a job, `locale` works as below and adds the same `-<tag>` suffix to the three files.
+With `target: windows` in a job, `locale` works as below and adds the same `-<tag>` suffix to both files.
 
 ## Language variants
 
