@@ -153,9 +153,9 @@ describe('given the build action supports Linux', () => {
     assert.match(snap, /uses: snapcore\/action-build@[0-9a-f]{40}/);
   });
 
-  it('when the upload is inspected, then it also carries the Linux release files and the version output covers both targets', () => {
+  it('when the upload is inspected, then it also carries the Linux release files and the version output covers every target', () => {
     for (const glob of ['dist/*.deb', 'dist/*.rpm', 'dist/*.tar.gz', 'dist/*.AppImage', 'dist/*.snap']) assert.ok(text.includes(glob), glob);
-    assert.match(text, /value: \$\{\{ steps\.package\.outputs\.version \|\| steps\.package-linux\.outputs\.version \}\}/);
+    assert.match(text, /value: \$\{\{ steps\.package\.outputs\.version \|\| steps\.package-linux\.outputs\.version \|\| steps\.package-windows\.outputs\.version \}\}/);
   });
 });
 
@@ -236,7 +236,7 @@ describe('given a language variant (the locale input)', () => {
   });
 
   it('when a variant is built, then the language packs are not copied again (the default build publishes them)', () => {
-    assert.equal((text.match(/if \[ -z "\$LOCALE" \] && compgen -G/g) ?? []).length, 2);
+    assert.equal((text.match(/if \[ -z "\$LOCALE" \] && compgen -G/g) ?? []).length, 3);
   });
 
   it('when the README is read, then it documents the locale input, the file names and the artifact names', () => {
@@ -248,5 +248,50 @@ describe('given a language variant (the locale input)', () => {
     const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
     assert.match(selfTest, /locale: pt-BR/);
     assert.ok(selfTest.includes('macos-latest') && selfTest.includes('dist-macos-pt-BR') && selfTest.includes('dist-linux-x86_64-pt-BR'));
+  });
+});
+
+describe('given the build action supports Windows', () => {
+  const text = readFileSync('action.yml', 'utf8');
+  const windowsSteps = steps(text).filter((step) => /^name: .*\(Windows\)/.test(step));
+  const joined = windowsSteps.join('\n');
+
+  it('when the runner is checked, then target windows needs a Windows runner', () => {
+    const check = steps(text).find((step) => step.includes('runner and target')) ?? '';
+    assert.match(check, /macos:macOS \| linux:Linux \| windows:Windows\)/);
+    assert.match(check, /use macos, linux or windows/);
+  });
+
+  it('when the Windows steps are inspected, then they run only for target windows', () => {
+    assert.ok(windowsSteps.length >= 4, 'expected the Windows steps to be named "(Windows)"');
+    for (const step of windowsSteps) assert.match(step, /if: inputs\.target == 'windows'/, step.split('\n')[0]);
+  });
+
+  it('when the app is built, then it is strict about translations and takes the locale like the other targets', () => {
+    assert.ok(joined.includes('--strict-i18n --target windows ${LOCALE:+--bundle-locale "$LOCALE"}'));
+    assert.ok(joined.includes('-DFORGE_VARIANT="$LOCALE"'));
+    assert.match(joined, /cmake --build "\$temp\/forge-out" --config Release/);
+  });
+
+  it('when the .msi tool is installed, then its version is pinned below 6, where WiX starts to ask for a license fee', () => {
+    assert.match(joined, /dotnet tool update --global wix --version 4\.\d+\.\d+/);
+    assert.match(joined, /WixToolset\.UI\.wixext\/4\.\d+\.\d+/);
+  });
+
+  it('when the files are packaged, then the .zip, the .msi and the .exe carry the platform, the architecture and the suffix', () => {
+    assert.ok(joined.includes('cpack -C Release -G "ZIP;INNOSETUP;WIX" --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"'));
+    assert.ok(joined.includes('${name}-${version}-windows-${arch}${suffix}".{zip,msi,exe}'));
+    for (const glob of ['dist/*.msi', 'dist/*.exe']) assert.ok(text.includes(glob), glob);
+  });
+
+  it('when paths of the runner are used, then their backslashes are turned first (bash would read them as escapes in a glob)', () => {
+    assert.ok(!/RUNNER_TEMP\//.test(joined), 'use temp="$(cygpath -m "$RUNNER_TEMP")"');
+  });
+
+  it('when the README and the self-test are read, then they cover Windows on x64 and arm64', () => {
+    const readme = readFileSync('README.md', 'utf8');
+    for (const word of ['target: windows', 'windows-2025', 'windows-11-arm', 'dist-windows-x86_64', '.msi', 'SmartScreen']) assert.ok(readme.includes(word), word);
+    const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
+    for (const word of ['target: windows', 'windows-2025', 'windows-11-arm']) assert.ok(selfTest.includes(word), word);
   });
 });

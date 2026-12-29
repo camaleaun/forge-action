@@ -1,5 +1,5 @@
 name: Forge build
-description: Build a forge app, package it (dmg and zip on macOS; deb, rpm, tar.gz, AppImage and snap on Linux) and upload the dist artifact.
+description: Build a forge app, package it (dmg and zip on macOS; deb, rpm, tar.gz, AppImage and snap on Linux; zip, msi and exe on Windows) and upload the dist artifact.
 
 inputs:
   project-dir:
@@ -12,7 +12,7 @@ inputs:
     description: Node.js version used to run forge.
     default: '24'
   target:
-    description: 'Platform to build: macos (needs a macOS runner) or linux (needs a Linux runner, x86_64 or arm64).'
+    description: 'Platform to build: macos (needs a macOS runner), linux (needs a Linux runner, x86_64 or arm64) or windows (needs a Windows runner, x86_64 or arm64).'
     default: macos
   snap:
     description: 'Linux only. Build the .snap too (snapcore/action-build). Use "false" to skip it.'
@@ -48,7 +48,7 @@ inputs:
 outputs:
   version:
     description: App version read from package.json.
-    value: ${{ steps.package.outputs.version || steps.package-linux.outputs.version }}
+    value: ${{ steps.package.outputs.version || steps.package-linux.outputs.version || steps.package-windows.outputs.version }}
 
 runs:
   using: composite
@@ -65,13 +65,13 @@ runs:
           exit 1
         fi
         case "$TARGET:$RUNNER_OS_NAME" in
-          macos:macOS | linux:Linux) ;;
-          macos:* | linux:*)
+          macos:macOS | linux:Linux | windows:Windows) ;;
+          macos:* | linux:* | windows:*)
             echo "target \"$TARGET\" needs a ${TARGET} runner, but this job runs on $RUNNER_OS_NAME" >&2
             exit 1
             ;;
           *)
-            echo "unknown target \"$TARGET\" (use macos or linux)" >&2
+            echo "unknown target \"$TARGET\" (use macos, linux or windows)" >&2
             exit 1
             ;;
         esac
@@ -240,6 +240,60 @@ runs:
         esac
         mkdir -p "$GITHUB_WORKSPACE/dist"
         mv "$SNAP_FILE" "$GITHUB_WORKSPACE/dist/${name}-${version}-linux-${arch}${suffix}.snap"
+    - name: Install the .msi tool (Windows)
+      if: inputs.target == 'windows'
+      shell: bash
+      # Visual C++, CMake, .NET and Inno Setup come with the runner. WiX 6 and later ask for a license fee, so it stays at 4.
+      run: |
+        dotnet tool update --global wix --version 4.0.4
+        tools="$(cygpath -u "$USERPROFILE")/.dotnet/tools"
+        "$tools/wix.exe" extension add --global WixToolset.UI.wixext/4.0.4
+        cygpath -w "$tools" >> "$GITHUB_PATH"
+    - name: Generate sources (Windows)
+      if: inputs.target == 'windows'
+      shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.project-dir }}
+        LOCALE: ${{ inputs.locale }}
+      run: |
+        temp="$(cygpath -m "$RUNNER_TEMP")"
+        .forge/bin/forge build --project "$PROJECT_DIR" --out "$temp/forge-src" --strict-i18n --target windows ${LOCALE:+--bundle-locale "$LOCALE"}
+    - name: Build (Windows)
+      if: inputs.target == 'windows'
+      shell: bash
+      env:
+        LOCALE: ${{ inputs.locale }}
+      run: |
+        temp="$(cygpath -m "$RUNNER_TEMP")"
+        cmake -S "$temp/forge-src" -B "$temp/forge-out" -DFORGE_VARIANT="$LOCALE"
+        cmake --build "$temp/forge-out" --config Release
+    - name: Package zip, msi and exe (Windows)
+      if: inputs.target == 'windows'
+      id: package-windows
+      shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.project-dir }}
+        LOCALE: ${{ inputs.locale }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        temp="$(cygpath -m "$RUNNER_TEMP")"
+        name="$(.forge/bin/forge info --project "$PROJECT_DIR" --field name)"
+        version="$(.forge/bin/forge info --project "$PROJECT_DIR" --field version)"
+        suffix="${LOCALE:+-$LOCALE}"
+        case "$RUNNER_ARCH_NAME" in
+          X64) arch=x86_64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "unsupported architecture $RUNNER_ARCH_NAME" >&2; exit 1 ;;
+        esac
+        mkdir -p dist
+        cpack -C Release -G "ZIP;INNOSETUP;WIX" --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"
+        mv "$temp/forge-cpack/${name}-${version}-windows-${arch}${suffix}".{zip,msi,exe} dist/
+        # Language packs (if the app has languages/) are release files too.
+        # A language variant does not ship them again: the default build does.
+        if [ -z "$LOCALE" ] && compgen -G "$temp/forge-src/lang/*.lang" > /dev/null; then
+          cp "$temp/forge-src/lang/"*.lang dist/
+        fi
+        echo "version=${version}" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.artifact-name }}
@@ -252,3 +306,5 @@ runs:
           dist/*.tar.gz
           dist/*.AppImage
           dist/*.snap
+          dist/*.msi
+          dist/*.exe

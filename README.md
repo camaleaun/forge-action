@@ -2,7 +2,7 @@
 
 GitHub Actions for [forge](https://github.com/camaleaun/forge) apps.
 
-Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.AppImage`, `.snap`). Windows follows the forge targets.
+Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.AppImage`, `.snap`) and Windows (x86_64 and arm64: `.exe` and `.msi` installers + portable `.zip`).
 
 ## Build and package
 
@@ -18,7 +18,7 @@ jobs:
           forge-ref: trunk        # commit, tag or branch of camaleaun/forge
 ```
 
-Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, or `linux`), `snap` (Linux only, default `true`), `snap-required` (Linux only, default `true`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
+Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `snap` (Linux only, default `true`), `snap-required` (Linux only, default `true`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
 The runner must match the target: the action fails early otherwise.
 The job uploads `dist/` with `<app>-<version>-darwin-arm64.dmg` and `.zip`. Without signing inputs the app is signed ad-hoc and not notarized (macOS asks the user to confirm on first launch).
 
@@ -54,6 +54,25 @@ jobs:
     steps:
       - uses: camaleaun/forge-action/publish@v1   # downloads dist* and merges them
 ```
+
+## Windows
+
+`target: windows` runs on `windows-2025` (x86_64) and `windows-11-arm` (arm64). It runs `forge build --target windows`, builds with the Visual C++ of the runner and packages with CPack, Inno Setup (from the runner) and WiX 4 (installed by the action). Files in `dist/`:
+
+| File | What it is |
+|---|---|
+| `<app>-<version>-windows-<x86_64\|arm64>.exe` | Installer for the current user, no administrator needed |
+| `<app>-<version>-windows-<x86_64\|arm64>.msi` | Installer for the whole machine, needs an administrator |
+| `<app>-<version>-windows-<x86_64\|arm64>.zip` | Portable: one program, nothing to install |
+
+The files are not signed: Windows shows a SmartScreen warning for a downloaded file (**More info**, then **Run anyway**).
+
+```yaml
+          - { os: windows-2025, target: windows, artifact: dist-windows-x86_64 }
+          - { os: windows-11-arm, target: windows, artifact: dist-windows-arm64 }
+```
+
+With `target: windows` in a job, `locale` works as below and adds the same `-<tag>` suffix to the three files.
 
 ## Language variants
 

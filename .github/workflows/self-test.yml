@@ -56,6 +56,58 @@ jobs:
       - name: List the release files
         run: ls -l dist
 
+  # The windows branches of forge and of the sample app, until they are in trunk.
+  build-hello-world-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            artifact: dist-windows-x86_64
+            locale: ''
+          - os: windows-2025
+            artifact: dist-windows-x86_64-pt-BR
+            locale: pt-BR
+          - os: windows-11-arm
+            artifact: dist-windows-arm64
+            locale: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: camaleaun/forge-hello-world
+          path: hello
+      - id: forge
+        uses: ./
+        with:
+          project-dir: hello
+          forge-ref: trunk
+          target: windows
+          locale: ${{ matrix.locale }}
+          artifact-name: ${{ matrix.artifact }}
+      - name: Install both installers without questions and run the installed app
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.forge.outputs.version }}
+          GREETING: ${{ matrix.locale == 'pt-BR' && 'Olá, mundo!' || 'Hello, world!' }}
+          FORGE_I18N_BASE_URL: http://127.0.0.1:9/
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Get-ChildItem dist | Format-Table Name, Length
+          function Test-App($path) {
+            $version = (& $path --version | Out-String).Trim()
+            $greeting = (& $path --greet | Out-String).Trim()
+            "${path}: $version, $greeting"
+            if ($version -ne $env:VERSION -or $greeting -ne $env:GREETING) { throw 'wrong output' }
+          }
+          $setup = Start-Process -Wait -PassThru (Get-Item dist/*.exe).FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($setup.ExitCode -ne 0) { throw "the .exe installer returned $($setup.ExitCode)" }
+          Test-App "$env:LOCALAPPDATA/Programs/hello-forge/hello-forge.exe"
+          $msi = Start-Process -Wait -PassThru msiexec.exe '/i', (Get-Item dist/*.msi).FullName, '/qn', '/norestart'
+          if ($msi.ExitCode -ne 0) { throw "the .msi installer returned $($msi.ExitCode)" }
+          Test-App "$env:ProgramFiles/hello-forge/hello-forge.exe"
+
   build-hello-world-variant:
     strategy:
       fail-fast: false
