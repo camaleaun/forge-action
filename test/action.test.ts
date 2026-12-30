@@ -323,9 +323,26 @@ describe('given the AppImage and the .msi are opt-in', () => {
   it('when the self-test and the README are read, then both inputs are exercised and documented', () => {
     const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
     assert.match(selfTest, /appimage: 'true'/);
-    assert.match(selfTest, /msi: 'true'/);
+    assert.match(selfTest, /msi: \$\{\{ matrix\.locale == '' \}\}/);
     const readme = readFileSync('README.md', 'utf8');
     assert.match(readme, /`appimage` \(Linux only, default `false`\)/);
     assert.match(readme, /`msi` \(Windows only, default `false`\)/);
+  });
+});
+
+describe('given the self-test also runs the default, without AppImage and .msi', () => {
+  const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
+
+  it('when the variant and pt-BR jobs run, then they leave both inputs off and check that neither file exists', () => {
+    const variant = selfTest.slice(selfTest.indexOf('build-hello-world-variant:'));
+    assert.doesNotMatch(variant, /appimage:|msi:/);
+    assert.match(selfTest, /msi: \$\{\{ matrix\.locale == '' \}\}/);
+    assert.ok(selfTest.includes('the default must not build an .msi'));
+    assert.ok(selfTest.includes('the default must not build an AppImage'));
+  });
+
+  it('when the README lists the variant files, then the AppImage is marked as opt-in there too', () => {
+    const line = readFileSync('README.md', 'utf8').split('\n').find((l) => l.startsWith('Every file name gets')) ?? '';
+    assert.match(line, /\.AppImage` with `appimage: true`/);
   });
 });

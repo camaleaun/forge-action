@@ -84,7 +84,7 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: windows
-          msi: 'true'
+          msi: ${{ matrix.locale == '' }}
           locale: ${{ matrix.locale }}
           artifact-name: ${{ matrix.artifact }}
       - name: Install the .exe and the .msi without questions, run the installed app and remove the first
@@ -108,9 +108,11 @@ jobs:
           Test-App $installed
           $remove = Start-Process -Wait -PassThru $installed '--forge-uninstall', '--quiet'
           if ($remove.ExitCode -ne 0 -or (Test-Path $installed)) { throw "the .exe was not removed: $($remove.ExitCode)" }
-          $msi = Start-Process -Wait -PassThru msiexec.exe '/i', (Get-Item dist/*.msi).FullName, '/qn', '/norestart'
-          if ($msi.ExitCode -ne 0) { throw "the .msi installer returned $($msi.ExitCode)" }
-          Test-App "$env:ProgramFiles/hello-forge/hello-forge.exe"
+          if (-not '${{ matrix.locale }}') {
+            $msi = Start-Process -Wait -PassThru msiexec.exe '/i', (Get-Item dist/*.msi).FullName, '/qn', '/norestart'
+            if ($msi.ExitCode -ne 0) { throw "the .msi installer returned $($msi.ExitCode)" }
+            Test-App "$env:ProgramFiles/hello-forge/hello-forge.exe"
+          } elseif (Test-Path dist/*.msi) { throw 'the default must not build an .msi' }
 
   build-hello-world-variant:
     strategy:
@@ -122,7 +124,6 @@ jobs:
             artifact: dist-macos-pt-BR
           - os: ubuntu-24.04
             target: linux
-            appimage: 'true'
             artifact: dist-linux-x86_64-pt-BR
     runs-on: ${{ matrix.os }}
     steps:
@@ -137,7 +138,6 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: ${{ matrix.target }}
-          appimage: 'true'
           locale: pt-BR
           snap: 'false'
           artifact-name: ${{ matrix.artifact }}
@@ -151,6 +151,8 @@ jobs:
           shopt -s nullglob
           files=(dist/*)
           test "${#files[@]}" -gt 0
+          appimages=(dist/*.AppImage)
+          if [ "${#appimages[@]}" -ne 0 ]; then echo "the default must not build an AppImage" >&2; exit 1; fi
           for file in "${files[@]}"; do
             case "$file" in
               dist/*-pt-BR.*) ;;
