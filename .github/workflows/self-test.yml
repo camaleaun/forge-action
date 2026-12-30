@@ -56,7 +56,6 @@ jobs:
       - name: List the release files
         run: ls -l dist
 
-  # The windows branches of forge and of the sample app, until they are in trunk.
   build-hello-world-windows:
     strategy:
       fail-fast: false
@@ -86,7 +85,7 @@ jobs:
           target: windows
           locale: ${{ matrix.locale }}
           artifact-name: ${{ matrix.artifact }}
-      - name: Install both installers without questions and run the installed app
+      - name: Install the .exe and the .msi without questions, run the installed app and remove the first
         shell: pwsh
         env:
           VERSION: ${{ steps.forge.outputs.version }}
@@ -101,9 +100,12 @@ jobs:
             "${path}: $version, $greeting"
             if ($version -ne $env:VERSION -or $greeting -ne $env:GREETING) { throw 'wrong output' }
           }
-          $setup = Start-Process -Wait -PassThru (Get-Item dist/*.exe).FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-          if ($setup.ExitCode -ne 0) { throw "the .exe installer returned $($setup.ExitCode)" }
-          Test-App "$env:LOCALAPPDATA/Programs/hello-forge/hello-forge.exe"
+          $setup = Start-Process -Wait -PassThru (Get-Item dist/*.exe).FullName '--forge-install', '--quiet'
+          if ($setup.ExitCode -ne 0) { throw "the .exe returned $($setup.ExitCode)" }
+          $installed = "$env:LOCALAPPDATA/Programs/hello-forge/hello-forge.exe"
+          Test-App $installed
+          $remove = Start-Process -Wait -PassThru $installed '--forge-uninstall', '--quiet'
+          if ($remove.ExitCode -ne 0 -or (Test-Path $installed)) { throw "the .exe was not removed: $($remove.ExitCode)" }
           $msi = Start-Process -Wait -PassThru msiexec.exe '/i', (Get-Item dist/*.msi).FullName, '/qn', '/norestart'
           if ($msi.ExitCode -ne 0) { throw "the .msi installer returned $($msi.ExitCode)" }
           Test-App "$env:ProgramFiles/hello-forge/hello-forge.exe"
