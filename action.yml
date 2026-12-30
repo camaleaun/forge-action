@@ -151,7 +151,10 @@ runs:
         version="$(.forge/bin/forge info --project "$PROJECT_DIR" --field version)"
         suffix="${LOCALE:+-$LOCALE}"
         mkdir -p "$GITHUB_WORKSPACE/dist"
-        .forge/scripts/macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$name"
+        # What people read (forge.displayName) names the bundle that is installed and the DMG volume.
+        shown="$(sed -n 's/^set(CPACK_DMG_VOLUME_NAME "\(.*\)")$/\1/p' "$RUNNER_TEMP/forge-out/CPackConfig.cmake")"
+        shown="${shown:-$name}"
+        .forge/scripts/macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$shown"
         dmg="$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.dmg"
         mv "$RUNNER_TEMP/forge-cpack/${name}-"*.dmg "$dmg"
         .forge/scripts/macos-sign.sh sign "$dmg"
@@ -162,7 +165,9 @@ runs:
         if [ -z "$LOCALE" ] && compgen -G "$RUNNER_TEMP/forge-src/lang/*.lang" > /dev/null; then
           cp "$RUNNER_TEMP/forge-src/lang/"*.lang "$GITHUB_WORKSPACE/dist/"
         fi
-        ditto -c -k --keepParent "$RUNNER_TEMP/forge-out/${name}.app" "$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.zip"
+        rm -rf "$RUNNER_TEMP/forge-zip"
+        ditto "$RUNNER_TEMP/forge-out/${name}.app" "$RUNNER_TEMP/forge-zip/${shown}.app"
+        ditto -c -k --keepParent "$RUNNER_TEMP/forge-zip/${shown}.app" "$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.zip"
         echo "version=${version}" >> "$GITHUB_OUTPUT"
     - name: Install the build tools (Linux)
       if: inputs.target == 'linux'

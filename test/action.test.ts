@@ -74,7 +74,7 @@ describe('given the build action signs and notarizes', () => {
 describe('given the build action builds the DMG', () => {
   it('when action.yml is read, then the DMG goes through macos-dmg.sh (it retries when the Finder keeps the volume busy)', () => {
     const text = readFileSync('action.yml', 'utf8');
-    assert.ok(text.includes('.forge/scripts/macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$name"'));
+    assert.ok(text.includes('.forge/scripts/macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$shown"'));
     const macosPackage = steps(text).find((step) => step.startsWith('name: Package\n')) ?? '';
     assert.ok(macosPackage.length > 0 && !/^\s*cpack /m.test(macosPackage), 'the macOS package step must not call cpack directly (Linux does, with CPack generators)');
   });
@@ -344,5 +344,23 @@ describe('given the self-test also runs the default, without AppImage and .msi',
   it('when the README lists the variant files, then the AppImage is marked as opt-in there too', () => {
     const line = readFileSync('README.md', 'utf8').split('\n').find((l) => l.startsWith('Every file name gets')) ?? '';
     assert.match(line, /\.AppImage` with `appimage: true`/);
+  });
+});
+
+describe('given an app with a display name (the installed bundle and the DMG volume carry it)', () => {
+  const packaging = readFileSync('action.yml', 'utf8').split(/\n {4}- /).find((s) => s.startsWith('name: Package\n')) ?? '';
+
+  it('when macOS is packaged, then the visible name comes from the CPack configuration, or is the name', () => {
+    assert.match(packaging, /shown="\$\(sed -n .*CPACK_DMG_VOLUME_NAME.*CPackConfig\.cmake"\)"/);
+    assert.ok(packaging.includes('shown="${shown:-$name}"'));
+  });
+
+  it('when the DMG is retried, then the volume it detaches has the visible name', () => {
+    assert.ok(packaging.includes('macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$shown"'));
+  });
+
+  it('when the .zip is made, then the bundle in it has the visible name', () => {
+    assert.ok(packaging.includes('ditto "$RUNNER_TEMP/forge-out/${name}.app" "$RUNNER_TEMP/forge-zip/${shown}.app"'));
+    assert.ok(packaging.includes('ditto -c -k --keepParent "$RUNNER_TEMP/forge-zip/${shown}.app"'));
   });
 });
