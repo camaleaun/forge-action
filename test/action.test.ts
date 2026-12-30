@@ -372,7 +372,7 @@ describe('given each system has its own default packages', () => {
   const step = (name: string) => steps(text).find((s) => s.startsWith(`name: ${name}`)) ?? '';
 
   it('when the inputs are read, then the .dmg, .deb, .rpm and .snap are on and the rest is off', () => {
-    for (const [value, inputs] of [['true', ['dmg', 'deb', 'rpm', 'snap']], ['false', ['zip', 'targz', 'appimage', 'msi']]] as const) {
+    for (const [value, inputs] of [['true', ['dmg', 'deb', 'rpm', 'snap']], ['false', ['zip', 'pkg', 'targz', 'appimage', 'msi']]] as const) {
       for (const input of inputs) assert.match(text, new RegExp(`\\n {2}${input}:\\n(?: {4}.*\\n)*? {4}default: '${value}'`), input);
     }
   });
@@ -384,7 +384,7 @@ describe('given each system has its own default packages', () => {
     for (const part of ['macos-dmg.sh', 'macos-sign.sh sign "$dmg"', 'macos-sign.sh notarize "$dmg"', 'macos-sign.sh staple "$dmg"']) assert.ok(block.includes(part), part);
     assert.ok(!block.includes('.zip'));
     assert.ok(packaging.includes('ZIP: ${{ inputs.zip }}'));
-    assert.match(packaging, /if \[ "\$ZIP" = true \]; then\n(?:.*\n){1,6}?.*ditto -c -k --keepParent/);
+    assert.match(packaging, /if \[ "\$ZIP" = true \]; then\n(?:.*\n){0,6}?.*ditto -c -k --keepParent/);
   });
 
   it('when Linux is packaged, then CPack makes only the requested .tar.gz, .deb and .rpm, and is not run for none', () => {
@@ -418,5 +418,28 @@ describe('given the self-test', () => {
     const job = jobs.get('build-minimal-hello') ?? '';
     assert.doesNotMatch(job, /ref: v|dmg:|zip:|targz:|deb:|rpm:|snap:|appimage:|msi:/);
     for (const word of ['macos-latest', 'ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-2025', 'windows-11-arm', '.dmg', 'hdiutil attach', '.deb', '.rpm', '.snap', '.exe', '--forge-install']) assert.ok(job.includes(word), word);
+  });
+});
+
+describe('given the macOS installer package is opt-in', () => {
+  const text = readFileSync('action.yml', 'utf8');
+  const packaging = text.split(/\n {4}- /).find((s) => s.startsWith('name: Package\n')) ?? '';
+
+  it('when the inputs are read, then pkg is off by default', () => {
+    assert.match(text, /\n {2}pkg:\n(?: {4}.*\n)*? {4}default: 'false'/);
+  });
+
+  it('when macOS is packaged with pkg "true", then pkgbuild makes a .pkg that installs the signed app in /Applications', () => {
+    assert.ok(packaging.includes('PKG: ${{ inputs.pkg }}'));
+    assert.match(packaging, /if \[ "\$PKG" = true \]; then\n(?:.*\n){0,6}?.*pkgbuild --component "\$RUNNER_TEMP\/forge-zip\/\$\{shown\}\.app" --install-location \/Applications/);
+    assert.ok(packaging.includes('${name}-${version}-darwin-arm64${suffix}.pkg'));
+    assert.match(text, /\n {10}dist\/\*\.pkg\n/);
+  });
+
+  it('when the README and the self-test are read, then they cover it', () => {
+    assert.match(readFileSync('README.md', 'utf8'), /`pkg` \(macOS only, default `false`\)/);
+    const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
+    assert.match(selfTest, /pkg: 'true'/);
+    assert.ok(selfTest.includes('pkgutil --payload-files'));
   });
 });

@@ -24,7 +24,7 @@ jobs:
           forge-ref: trunk        # commit, tag or branch of camaleaun/forge
 ```
 
-Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `dmg` (macOS only, default `true`), `zip` (macOS only, default `false`), `deb` (Linux only, default `true`), `rpm` (Linux only, default `true`), `snap` (Linux only, default `true`), `targz` (Linux only, default `false`), `snap-required` (Linux only, default `true`), `appimage` (Linux only, default `false`), `msi` (Windows only, default `false`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
+Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `dmg` (macOS only, default `true`), `zip` (macOS only, default `false`), `pkg` (macOS only, default `false`) (an installer for /Applications, not signed), `deb` (Linux only, default `true`), `rpm` (Linux only, default `true`), `snap` (Linux only, default `true`), `targz` (Linux only, default `false`), `snap-required` (Linux only, default `true`), `appimage` (Linux only, default `false`), `msi` (Windows only, default `false`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
 The runner must match the target: the action fails early otherwise.
 The job uploads `dist/` with `<app>-<version>-darwin-arm64.dmg`, and `.zip` with `zip: true`. Without signing inputs the app is signed ad-hoc and not notarized (macOS asks the user to confirm on first launch).
 

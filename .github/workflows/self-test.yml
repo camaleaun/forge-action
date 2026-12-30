@@ -25,12 +25,15 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           zip: 'true'
+          pkg: 'true'
       - name: Check the version output
         env:
           VERSION: ${{ steps.forge.outputs.version }}
         run: test -n "$VERSION"
       - name: The .dmg and the .zip are there
         run: ls dist/*.dmg dist/*.zip
+      - name: The .pkg holds the app
+        run: pkgutil --payload-files dist/*.pkg | grep -q 'Contents/MacOS/hello-forge'
 
   build-hello-world-linux:
     strategy:

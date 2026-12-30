@@ -20,6 +20,9 @@ inputs:
   zip:
     description: 'macOS only. Build the .zip with the .app too: "true" to turn it on.'
     default: 'false'
+  pkg:
+    description: 'macOS only. Build the installer .pkg too (not signed: that needs a Developer ID Installer certificate): "true" to turn it on.'
+    default: 'false'
   deb:
     description: 'Linux only. The .deb. Use "false" to skip it.'
     default: 'true'
@@ -163,6 +166,7 @@ runs:
         LOCALE: ${{ inputs.locale }}
         DMG: ${{ inputs.dmg }}
         ZIP: ${{ inputs.zip }}
+        PKG: ${{ inputs.pkg }}
       run: |
         name="$(.forge/bin/forge info --project "$PROJECT_DIR" --field name)"
         version="$(.forge/bin/forge info --project "$PROJECT_DIR" --field version)"
@@ -184,10 +188,17 @@ runs:
         if [ -z "$LOCALE" ] && compgen -G "$RUNNER_TEMP/forge-src/lang/*.lang" > /dev/null; then
           cp "$RUNNER_TEMP/forge-src/lang/"*.lang "$GITHUB_WORKSPACE/dist/"
         fi
-        if [ "$ZIP" = true ]; then
+        # The .zip and the .pkg carry the signed app under the name people read.
+        if [ "$ZIP" = true ] || [ "$PKG" = true ]; then
           rm -rf "$RUNNER_TEMP/forge-zip"
           ditto "$RUNNER_TEMP/forge-out/${name}.app" "$RUNNER_TEMP/forge-zip/${shown}.app"
+        fi
+        if [ "$ZIP" = true ]; then
           ditto -c -k --keepParent "$RUNNER_TEMP/forge-zip/${shown}.app" "$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.zip"
+        fi
+        if [ "$PKG" = true ]; then
+          # A version of an installer package is numbers only.
+          pkgbuild --component "$RUNNER_TEMP/forge-zip/${shown}.app" --install-location /Applications --version "${version%%-*}" "$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.pkg"
         fi
         echo "version=${version}" >> "$GITHUB_OUTPUT"
     - name: Install the build tools (Linux)
@@ -360,6 +371,7 @@ runs:
           dist/*.dmg
           dist/*.zip
           dist/*.lang
+          dist/*.pkg
           dist/*.deb
           dist/*.rpm
           dist/*.tar.gz
