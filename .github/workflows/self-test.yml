@@ -48,6 +48,7 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: linux
+          appimage: 'true'
           artifact-name: dist-linux-${{ matrix.arch }}
       - name: Check the version output
         env:
@@ -83,6 +84,7 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: windows
+          msi: 'true'
           locale: ${{ matrix.locale }}
           artifact-name: ${{ matrix.artifact }}
       - name: Install the .exe and the .msi without questions, run the installed app and remove the first
@@ -120,6 +122,7 @@ jobs:
             artifact: dist-macos-pt-BR
           - os: ubuntu-24.04
             target: linux
+            appimage: 'true'
             artifact: dist-linux-x86_64-pt-BR
     runs-on: ${{ matrix.os }}
     steps:
@@ -134,6 +137,7 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: ${{ matrix.target }}
+          appimage: 'true'
           locale: pt-BR
           snap: 'false'
           artifact-name: ${{ matrix.artifact }}

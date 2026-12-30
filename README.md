@@ -2,7 +2,7 @@
 
 GitHub Actions for [forge](https://github.com/camaleaun/forge) apps.
 
-Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.AppImage`, `.snap`) and Windows (x86_64 and arm64: `.exe` that installs itself + `.msi`).
+Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.snap`, and `.AppImage` on request) and Windows (x86_64 and arm64: `.exe` that installs itself, and `.msi` on request).
 
 ## Build and package
 
@@ -18,14 +18,14 @@ jobs:
           forge-ref: trunk        # commit, tag or branch of camaleaun/forge
 ```
 
-Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `snap` (Linux only, default `true`), `snap-required` (Linux only, default `true`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
+Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `snap` (Linux only, default `true`), `snap-required` (Linux only, default `true`), `appimage` (Linux only, default `false`), `msi` (Windows only, default `false`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
 The runner must match the target: the action fails early otherwise.
 The job uploads `dist/` with `<app>-<version>-darwin-arm64.dmg` and `.zip`. Without signing inputs the app is signed ad-hoc and not notarized (macOS asks the user to confirm on first launch).
 
 ## Linux and build matrix
 
 `target: linux` runs on `ubuntu-24.04` (x86_64) and `ubuntu-24.04-arm` (arm64). It installs GTK 4 and the build tools with apt, runs `forge build --target linux`, builds with cmake and packages with CPack plus forge's `scripts/linux-appimage.sh`. Files in `dist/`:
-`<app>-<version>-linux-<x86_64|arm64>.deb`, `.rpm`, `.tar.gz`, `.AppImage` and `.snap`, plus the `*.lang` packs of an app with i18n.
+`<app>-<version>-linux-<x86_64|arm64>.deb`, `.rpm`, `.tar.gz` and `.snap` (and `.AppImage` with `appimage: true`), plus the `*.lang` packs of an app with i18n.
 The `.snap` is built by `snapcore/action-build` (pinned by commit); pass `snap: false` to skip it. With `snap-required: false` a failed snap build (for example when the Snap Store is down) does not fail the job: the step shows a warning and the release simply has no `.snap`.
 
 Artifact names must be unique per job, so give each matrix job its own `artifact-name` (`dist-macos`, `dist-linux-x86_64`, `dist-linux-arm64`):
@@ -57,12 +57,12 @@ jobs:
 
 ## Windows
 
-`target: windows` runs on `windows-2025` (x86_64) and `windows-11-arm` (arm64). It runs `forge build --target windows`, builds with the Visual C++ of the runner and packages the `.msi` with CPack and WiX 4 (installed by the action). Files in `dist/`:
+`target: windows` runs on `windows-2025` (x86_64) and `windows-11-arm` (arm64). It runs `forge build --target windows`, builds with the Visual C++ of the runner and with `msi: true` also packages the `.msi` with CPack and WiX 4 (installed by the action). Files in `dist/`:
 
 | File | What it is |
 |---|---|
 | `<app>-<version>-windows-<x86_64\|arm64>.exe` | The app itself: runs without installing, or installs, updates and removes itself for the current user, no administrator needed (`--forge-install --quiet` does it without questions). Windows 10 or newer |
-| `<app>-<version>-windows-<x86_64\|arm64>.msi` | Installer for the whole machine, needs an administrator |
+| `<app>-<version>-windows-<x86_64\|arm64>.msi` | Only with `msi: true`: installer for the whole machine, needs an administrator |
 
 The files are not signed: Windows shows a SmartScreen warning for a downloaded file (**More info**, then **Run anyway**).
 

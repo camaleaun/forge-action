@@ -281,7 +281,7 @@ describe('given the build action supports Windows', () => {
   it('when the files are packaged, then the program itself is the .exe, CPack makes only the .msi, and both carry the platform, the architecture and the suffix', () => {
     assert.ok(joined.includes('cpack -C Release -G WIX --config "$temp/forge-out/CPackConfig.cmake" -B "$temp/forge-cpack"'));
     assert.ok(joined.includes('file="${name}-${version}-windows-${arch}${suffix}"'));
-    assert.ok(joined.includes('mv "$temp/forge-out/${file}.exe" "$temp/forge-cpack/${file}.msi" dist/'));
+    assert.ok(joined.includes('mv "$temp/forge-cpack/${file}.msi" dist/'));
     assert.doesNotMatch(joined, /inno|zip/i);
     for (const glob of ['dist/*.msi', 'dist/*.exe']) assert.ok(text.includes(glob), glob);
   });
@@ -295,5 +295,37 @@ describe('given the build action supports Windows', () => {
     for (const word of ['target: windows', 'windows-2025', 'windows-11-arm', 'dist-windows-x86_64', '.msi', 'SmartScreen', '--forge-install --quiet']) assert.ok(readme.includes(word), word);
     const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
     for (const word of ['target: windows', 'windows-2025', 'windows-11-arm', '--forge-install', '--forge-uninstall']) assert.ok(selfTest.includes(word), word);
+  });
+});
+
+describe('given the AppImage and the .msi are opt-in', () => {
+  const text = readFileSync('action.yml', 'utf8');
+  const step = (name: string) => steps(text).find((s) => s.startsWith(`name: ${name}`)) ?? '';
+
+  it('when the inputs are read, then appimage and msi are off by default', () => {
+    for (const input of ['appimage', 'msi']) assert.match(text, new RegExp(`\\n {2}${input}:\\n(?: {4}.*\\n)*? {4}default: 'false'`), input);
+  });
+
+  it('when the Linux packages are made, then the AppImage is built only with appimage "true"', () => {
+    const packaging = step('Package deb, rpm, tar.gz and AppImage (Linux)');
+    assert.ok(packaging.includes('APPIMAGE: ${{ inputs.appimage }}'));
+    assert.match(packaging, /if \[ "\$APPIMAGE" = true \]; then\n(?:.*\n){1,6}?.*linux-appimage\.sh/);
+  });
+
+  it('when the Windows files are made, then WiX is installed and the .msi packaged only with msi "true"; the .exe always', () => {
+    assert.match(step('Install the .msi tool (Windows)'), /if: inputs\.target == 'windows' && inputs\.msi == 'true'/);
+    const packaging = step('Package exe and msi (Windows)');
+    assert.ok(packaging.includes('MSI: ${{ inputs.msi }}'));
+    assert.match(packaging, /if \[ "\$MSI" = true \]; then\n(?:.*\n){0,4}?.*cpack -C Release -G WIX/);
+    assert.match(packaging, /\n {8}mv "\$temp\/forge-out\/\$\{file\}\.exe" dist\/\n/);
+  });
+
+  it('when the self-test and the README are read, then both inputs are exercised and documented', () => {
+    const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
+    assert.match(selfTest, /appimage: 'true'/);
+    assert.match(selfTest, /msi: 'true'/);
+    const readme = readFileSync('README.md', 'utf8');
+    assert.match(readme, /`appimage` \(Linux only, default `false`\)/);
+    assert.match(readme, /`msi` \(Windows only, default `false`\)/);
   });
 });
