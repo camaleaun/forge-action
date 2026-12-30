@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 # Two apps: Hello as it was at v0.5.0-rc.3, with languages, screens and the setup, asking for every package; and the Hello
-# of today, which is only the program, with the defaults.
+# of today, which has none of that, with the default packages.
 jobs:
   build-hello-world:
     runs-on: macos-latest
@@ -24,7 +24,7 @@ jobs:
         with:
           project-dir: hello
           forge-ref: trunk
-          dmg: 'true'
+          zip: 'true'
       - name: Check the version output
         env:
           VERSION: ${{ steps.forge.outputs.version }}
@@ -55,9 +55,7 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: linux
-          deb: 'true'
-          rpm: 'true'
-          snap: 'true'
+          targz: 'true'
           appimage: 'true'
           artifact-name: dist-linux-${{ matrix.arch }}
       - name: Check the version output
@@ -132,11 +130,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, target: macos, name: macos, suffix: .zip }
-          - { os: ubuntu-24.04, target: linux, name: linux-x86_64, suffix: .tar.gz }
-          - { os: ubuntu-24.04-arm, target: linux, name: linux-arm64, suffix: .tar.gz }
-          - { os: windows-2025, target: windows, name: windows-x86_64, suffix: .exe }
-          - { os: windows-11-arm, target: windows, name: windows-arm64, suffix: .exe }
+          - { os: macos-latest, target: macos, name: macos, suffixes: .dmg }
+          - { os: ubuntu-24.04, target: linux, name: linux-x86_64, suffixes: '.deb .rpm .snap' }
+          - { os: ubuntu-24.04-arm, target: linux, name: linux-arm64, suffixes: '.deb .rpm .snap' }
+          - { os: windows-2025, target: windows, name: windows-x86_64, suffixes: .exe }
+          - { os: windows-11-arm, target: windows, name: windows-arm64, suffixes: .exe }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -151,24 +149,26 @@ jobs:
           forge-ref: trunk
           target: ${{ matrix.target }}
           artifact-name: minimal-${{ matrix.name }}
-      - name: The only release file is the program, and it runs
+      - name: The release files are the default packages of the system, and the program runs
         shell: bash
         env:
-          SUFFIX: ${{ matrix.suffix }}
+          SUFFIXES: ${{ matrix.suffixes }}
           VERSION: ${{ steps.forge.outputs.version }}
         run: |
           ls -l dist
+          read -ra suffixes <<< "$SUFFIXES"
           files=(dist/*)
-          if [ "${#files[@]}" -ne 1 ] || [[ "${files[0]}" != *"$SUFFIX" ]]; then echo "expected one $SUFFIX file" >&2; exit 1; fi
+          if [ "${#files[@]}" -ne "${#suffixes[@]}" ]; then echo "expected only: $SUFFIXES" >&2; exit 1; fi
+          for suffix in "${suffixes[@]}"; do ls dist/*"$suffix"; done
           mkdir unpacked
-          case "$SUFFIX" in
-            .zip) ditto -x -k "${files[0]}" unpacked; program="$(echo unpacked/*.app/Contents/MacOS/*)" ;;
-            .tar.gz) tar -xzf "${files[0]}" -C unpacked; program="$(find unpacked -type f -path '*/bin/*')" ;;
-            .exe) cp "${files[0]}" unpacked/; program="$(echo unpacked/*.exe)" ;;
+          case "${suffixes[0]}" in
+            .dmg) hdiutil attach -nobrowse -readonly -mountpoint "$PWD/unpacked" dist/*.dmg; program="$(echo unpacked/*.app/Contents/MacOS/*)" ;;
+            .deb) dpkg-deb -x dist/*.deb unpacked; program="$(find unpacked -type f -path '*/bin/*')" ;;
+            .exe) cp dist/*.exe unpacked/; program="$(echo unpacked/*.exe)" ;;
           esac
           test "$("$program" --version | tr -d '\r')" = "$VERSION"
           test "$("$program" --greet | tr -d '\r')" = "Hello, world!"
-          if [ "$SUFFIX" = .exe ]; then
+          if [ "${suffixes[0]}" = .exe ]; then
             code=0
             "$program" --forge-install --quiet || code=$?
             if [ "$code" -ne 2 ]; then echo "the minimal Hello has no setup, but --forge-install returned $code" >&2; exit 1; fi
@@ -264,9 +264,8 @@ jobs:
           forge-ref: trunk
           target: ${{ matrix.target }}
           locale: pt-BR
-          dmg: 'true'
-          deb: 'true'
-          rpm: 'true'
+          zip: 'true'
+          targz: 'true'
           artifact-name: ${{ matrix.artifact }}
       - name: Check the version output
         env:
