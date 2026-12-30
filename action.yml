@@ -1,5 +1,5 @@
 name: Forge build
-description: Build a forge app, package it (dmg and zip on macOS; deb, rpm, tar.gz and snap on Linux; exe on Windows; AppImage and msi on request) and upload the dist artifact.
+description: Build a forge app, package it (zip on macOS, tar.gz on Linux, exe on Windows; dmg, deb, rpm, snap, AppImage and msi on request) and upload the dist artifact.
 
 inputs:
   project-dir:
@@ -14,9 +14,18 @@ inputs:
   target:
     description: 'Platform to build: macos (needs a macOS runner), linux (needs a Linux runner, x86_64 or arm64) or windows (needs a Windows runner, x86_64 or arm64).'
     default: macos
+  dmg:
+    description: 'macOS only. Build the .dmg too (signed and notarized like the app): "true" to turn it on.'
+    default: 'false'
+  deb:
+    description: 'Linux only. Build the .deb too: "true" to turn it on.'
+    default: 'false'
+  rpm:
+    description: 'Linux only. Build the .rpm too: "true" to turn it on.'
+    default: 'false'
   snap:
-    description: 'Linux only. Build the .snap too (snapcore/action-build). Use "false" to skip it.'
-    default: 'true'
+    description: 'Linux only. Build the .snap too (snapcore/action-build): "true" to turn it on.'
+    default: 'false'
   snap-required:
     description: 'Linux only. With "true" (default) a failed snap build fails the job. With "false" the job goes on without the .snap and shows a warning (for example when the Snap Store is down); the release then simply has no .snap.'
     default: 'true'
@@ -146,6 +155,7 @@ runs:
         NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
         NOTARY_ISSUER_ID: ${{ inputs.notary-issuer-id }}
         LOCALE: ${{ inputs.locale }}
+        DMG: ${{ inputs.dmg }}
       run: |
         name="$(.forge/bin/forge info --project "$PROJECT_DIR" --field name)"
         version="$(.forge/bin/forge info --project "$PROJECT_DIR" --field version)"
@@ -154,12 +164,14 @@ runs:
         # What people read (forge.displayName) names the bundle that is installed and the DMG volume.
         shown="$(sed -n 's/^set(CPACK_DMG_VOLUME_NAME "\(.*\)")$/\1/p' "$RUNNER_TEMP/forge-out/CPackConfig.cmake")"
         shown="${shown:-$name}"
-        .forge/scripts/macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$shown"
-        dmg="$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.dmg"
-        mv "$RUNNER_TEMP/forge-cpack/${name}-"*.dmg "$dmg"
-        .forge/scripts/macos-sign.sh sign "$dmg"
-        .forge/scripts/macos-sign.sh notarize "$dmg"
-        .forge/scripts/macos-sign.sh staple "$dmg"
+        if [ "$DMG" = true ]; then
+          .forge/scripts/macos-dmg.sh "$RUNNER_TEMP/forge-out/CPackConfig.cmake" "$RUNNER_TEMP/forge-cpack" "$shown"
+          dmg="$GITHUB_WORKSPACE/dist/${name}-${version}-darwin-arm64${suffix}.dmg"
+          mv "$RUNNER_TEMP/forge-cpack/${name}-"*.dmg "$dmg"
+          .forge/scripts/macos-sign.sh sign "$dmg"
+          .forge/scripts/macos-sign.sh notarize "$dmg"
+          .forge/scripts/macos-sign.sh staple "$dmg"
+        fi
         # Language packs (if the app has i18n/) are release files like the dmg and the zip.
         # A language variant does not ship them again: the default build does.
         if [ -z "$LOCALE" ] && compgen -G "$RUNNER_TEMP/forge-src/lang/*.lang" > /dev/null; then
@@ -172,9 +184,15 @@ runs:
     - name: Install the build tools (Linux)
       if: inputs.target == 'linux'
       shell: bash
+      env:
+        RPM: ${{ inputs.rpm }}
+        APPIMAGE: ${{ inputs.appimage }}
       run: |
+        packages=(cmake g++ pkg-config libgtk-4-dev libsoup-3.0-dev)
+        if [ "$RPM" = true ]; then packages+=(rpm); fi
+        if [ "$APPIMAGE" = true ]; then packages+=(squashfs-tools); fi
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends cmake g++ pkg-config libgtk-4-dev libsoup-3.0-dev rpm squashfs-tools
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"
     - name: Generate sources (Linux)
       if: inputs.target == 'linux'
       shell: bash
@@ -196,6 +214,8 @@ runs:
       shell: bash
       env:
         PROJECT_DIR: ${{ inputs.project-dir }}
+        DEB: ${{ inputs.deb }}
+        RPM: ${{ inputs.rpm }}
         APPIMAGE: ${{ inputs.appimage }}
         LOCALE: ${{ inputs.locale }}
       run: |
@@ -208,9 +228,15 @@ runs:
           *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
         esac
         mkdir -p "$GITHUB_WORKSPACE/dist"
-        # CPack names the files <name>-<version>-linux-<arch>[-<tag>].{deb,rpm,tar.gz}; it stages outside dist.
-        cpack --config "$RUNNER_TEMP/forge-out/CPackConfig.cmake" -B "$RUNNER_TEMP/forge-cpack"
-        mv "$RUNNER_TEMP/forge-cpack/${name}-${version}-linux-${arch}${suffix}".{deb,rpm,tar.gz} "$GITHUB_WORKSPACE/dist/"
+        # CPack names the files <name>-<version>-linux-<arch>[-<tag>].{tar.gz,deb,rpm}; it stages outside dist.
+        generators=TGZ
+        kinds=(tar.gz)
+        if [ "$DEB" = true ]; then generators="$generators;DEB"; kinds+=(deb); fi
+        if [ "$RPM" = true ]; then generators="$generators;RPM"; kinds+=(rpm); fi
+        cpack -G "$generators" --config "$RUNNER_TEMP/forge-out/CPackConfig.cmake" -B "$RUNNER_TEMP/forge-cpack"
+        for kind in "${kinds[@]}"; do
+          mv "$RUNNER_TEMP/forge-cpack/${name}-${version}-linux-${arch}${suffix}.${kind}" "$GITHUB_WORKSPACE/dist/"
+        done
         if [ "$APPIMAGE" = true ]; then
           DESTDIR="$RUNNER_TEMP/forge-root" cmake --install "$RUNNER_TEMP/forge-out"
           desktop="$(ls "$RUNNER_TEMP/forge-root/usr/share/applications/"*.desktop)"

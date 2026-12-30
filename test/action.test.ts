@@ -93,9 +93,9 @@ describe('given the build action supports Linux', () => {
   const text = readFileSync('action.yml', 'utf8');
   const stepNamed = (fragment: string): string => steps(text).find((step) => step.includes(fragment)) ?? '';
 
-  it('when action.yml is read, then it has the target input (macos by default) and the snap input (true by default)', () => {
+  it('when action.yml is read, then it has the target input (macos by default) and the snap input (false by default)', () => {
     assert.match(text, /\n {2}target:\n(?: {4}.*\n)*? {4}default: macos/);
-    assert.match(text, /\n {2}snap:\n(?: {4}.*\n)*? {4}default: 'true'/);
+    assert.match(text, /\n {2}snap:\n(?: {4}.*\n)*? {4}default: 'false'/);
   });
 
   it('when action.yml is read, then the macOS-only requirement is replaced by a runner and target consistency check', () => {
@@ -121,7 +121,7 @@ describe('given the build action supports Linux', () => {
     for (const pkg of ['cmake', 'g++', 'pkg-config', 'libgtk-4-dev', 'libsoup-3.0-dev', 'rpm', 'squashfs-tools']) assert.ok(joined.includes(pkg), pkg);
     assert.ok(joined.includes('--strict-i18n --target linux'));
     assert.ok(joined.includes('cmake --build'));
-    assert.match(joined, /cpack --config "\$RUNNER_TEMP\/forge-out\/CPackConfig\.cmake" -B "\$RUNNER_TEMP\/forge-cpack"/);
+    assert.match(joined, /cpack -G "\$generators" --config "\$RUNNER_TEMP\/forge-out\/CPackConfig\.cmake" -B "\$RUNNER_TEMP\/forge-cpack"/);
     assert.ok(joined.includes('.forge/scripts/linux-appimage.sh'));
     assert.ok(joined.includes('cp "$RUNNER_TEMP/forge-src/lang/"*.lang "$GITHUB_WORKSPACE/dist/"'));
   });
@@ -231,7 +231,7 @@ describe('given a language variant (the locale input)', () => {
   it('when the Linux files are named, then every package and the snap get the suffix', () => {
     const packaging = stepNamed('Package deb, rpm, tar.gz and AppImage (Linux)');
     assert.ok(packaging.includes('suffix="${LOCALE:+-$LOCALE}"'));
-    assert.ok(packaging.includes('${name}-${version}-linux-${arch}${suffix}".{deb,rpm,tar.gz}'));
+    assert.ok(packaging.includes('mv "$RUNNER_TEMP/forge-cpack/${name}-${version}-linux-${arch}${suffix}.${kind}" "$GITHUB_WORKSPACE/dist/"'));
     assert.ok(stepNamed('Name the snap (Linux)').includes('suffix="${LOCALE:+-$LOCALE}"'));
   });
 
@@ -343,6 +343,7 @@ describe('given the self-test also runs the default, without AppImage and .msi',
 
   it('when the README lists the variant files, then the AppImage is marked as opt-in there too', () => {
     const line = readFileSync('README.md', 'utf8').split('\n').find((l) => l.startsWith('Every file name gets')) ?? '';
+    assert.match(line, /-pt-BR\.tar\.gz/);
     assert.match(line, /\.AppImage` with `appimage: true`/);
   });
 });
@@ -362,5 +363,58 @@ describe('given an app with a display name (the installed bundle and the DMG vol
   it('when the .zip is made, then the bundle in it has the visible name', () => {
     assert.ok(packaging.includes('ditto "$RUNNER_TEMP/forge-out/${name}.app" "$RUNNER_TEMP/forge-zip/${shown}.app"'));
     assert.ok(packaging.includes('ditto -c -k --keepParent "$RUNNER_TEMP/forge-zip/${shown}.app"'));
+  });
+});
+
+describe('given only the program is built unless a package is asked for', () => {
+  const text = readFileSync('action.yml', 'utf8');
+  const step = (name: string) => steps(text).find((s) => s.startsWith(`name: ${name}`)) ?? '';
+
+  it('when the inputs are read, then every package format is off by default', () => {
+    for (const input of ['dmg', 'deb', 'rpm', 'snap', 'appimage', 'msi']) assert.match(text, new RegExp(`\\n {2}${input}:\\n(?: {4}.*\\n)*? {4}default: 'false'`), input);
+  });
+
+  it('when macOS is packaged, then the .dmg is made and signed only with dmg "true"; the .zip always', () => {
+    const packaging = step('Package\n');
+    assert.ok(packaging.includes('DMG: ${{ inputs.dmg }}'));
+    const block = /\n {8}if \[ "\$DMG" = true \]; then\n([\s\S]*?)\n {8}fi\n/.exec(packaging)?.[1] ?? '';
+    for (const part of ['macos-dmg.sh', 'macos-sign.sh sign "$dmg"', 'macos-sign.sh notarize "$dmg"', 'macos-sign.sh staple "$dmg"']) assert.ok(block.includes(part), part);
+    assert.ok(!block.includes('.zip') && packaging.includes('ditto -c -k --keepParent'));
+  });
+
+  it('when Linux is packaged, then CPack makes the tar.gz and only the requested .deb and .rpm', () => {
+    const packaging = step('Package deb, rpm, tar.gz and AppImage (Linux)');
+    assert.match(packaging, /generators=TGZ\n/);
+    assert.ok(packaging.includes('if [ "$DEB" = true ]; then generators="$generators;DEB"; kinds+=(deb); fi'));
+    assert.ok(packaging.includes('if [ "$RPM" = true ]; then generators="$generators;RPM"; kinds+=(rpm); fi'));
+    assert.ok(packaging.includes('cpack -G "$generators" --config'));
+  });
+
+  it('when the Linux tools are installed, then rpm and squashfs-tools come only when their format is asked for', () => {
+    const tools = step('Install the build tools (Linux)');
+    assert.ok(tools.includes('if [ "$RPM" = true ]; then packages+=(rpm); fi'));
+    assert.ok(tools.includes('if [ "$APPIMAGE" = true ]; then packages+=(squashfs-tools); fi'));
+  });
+
+  it('when the README is read, then it documents the inputs', () => {
+    const readme = readFileSync('README.md', 'utf8');
+    for (const [input, system] of [['dmg', 'macOS'], ['deb', 'Linux'], ['rpm', 'Linux'], ['snap', 'Linux']]) assert.ok(readme.includes(`\`${input}\` (${system} only, default \`false\`)`), input);
+  });
+});
+
+describe('given the self-test', () => {
+  const selfTest = readFileSync('.github/workflows/self-test.yml', 'utf8');
+  const jobs = new Map(selfTest.split(/\n(?= {2}[a-z-]+:\n)/).map((job) => [/^ {2}([a-z-]+):/.exec(job)?.[1] ?? '', job]));
+
+  it('when a job tests packages, languages or the setup, then it builds Hello at the tag that has them', () => {
+    for (const name of ['build-hello-world', 'build-hello-world-linux', 'build-hello-world-windows', 'build-hello-world-variant']) {
+      assert.match(jobs.get(name) ?? '', /repository: camaleaun\/forge-hello-world\n {10}ref: v0\.5\.0-rc\.3\n/, name);
+    }
+  });
+
+  it('when the minimal Hello is built, then each system gets the program alone', () => {
+    const job = jobs.get('build-minimal-hello') ?? '';
+    assert.doesNotMatch(job, /ref: v|dmg:|deb:|rpm:|snap:|appimage:|msi:/);
+    for (const word of ['macos-latest', 'ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-2025', 'windows-11-arm', '.zip', '.tar.gz', '.exe', '--forge-install']) assert.ok(job.includes(word), word);
   });
 });

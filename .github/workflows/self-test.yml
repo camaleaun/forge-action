@@ -7,6 +7,8 @@ on:
 permissions:
   contents: read
 
+# Two apps: Hello as it was at v0.5.0-rc.3, with languages, screens and the setup, asking for every package; and the Hello
+# of today, which is only the program, with the defaults.
 jobs:
   build-hello-world:
     runs-on: macos-latest
@@ -15,16 +17,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: camaleaun/forge-hello-world
+          ref: v0.5.0-rc.3
           path: hello
       - id: forge
         uses: ./
         with:
           project-dir: hello
           forge-ref: trunk
+          dmg: 'true'
       - name: Check the version output
         env:
           VERSION: ${{ steps.forge.outputs.version }}
         run: test -n "$VERSION"
+      - name: The .dmg and the .zip are there
+        run: ls dist/*.dmg dist/*.zip
 
   build-hello-world-linux:
     strategy:
@@ -41,6 +47,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: camaleaun/forge-hello-world
+          ref: v0.5.0-rc.3
           path: hello
       - id: forge
         uses: ./
@@ -48,14 +55,19 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: linux
+          deb: 'true'
+          rpm: 'true'
+          snap: 'true'
           appimage: 'true'
           artifact-name: dist-linux-${{ matrix.arch }}
       - name: Check the version output
         env:
           VERSION: ${{ steps.forge.outputs.version }}
         run: test -n "$VERSION"
-      - name: List the release files
-        run: ls -l dist
+      - name: Every package asked for is there
+        run: |
+          ls -l dist
+          ls dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.snap dist/*.AppImage
 
   build-hello-world-windows:
     strategy:
@@ -77,6 +89,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: camaleaun/forge-hello-world
+          ref: v0.5.0-rc.3
           path: hello
       - id: forge
         uses: ./
@@ -114,17 +127,16 @@ jobs:
             Test-App "$env:ProgramFiles/hello-forge/hello-forge.exe"
           } elseif (Test-Path dist/*.msi) { throw 'the default must not build an .msi' }
 
-  build-hello-world-variant:
+  build-minimal-hello:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: macos
-            artifact: dist-macos-pt-BR
-          - os: ubuntu-24.04
-            target: linux
-            artifact: dist-linux-x86_64-pt-BR
+          - { os: macos-latest, target: macos, name: macos, suffix: .zip }
+          - { os: ubuntu-24.04, target: linux, name: linux-x86_64, suffix: .tar.gz }
+          - { os: ubuntu-24.04-arm, target: linux, name: linux-arm64, suffix: .tar.gz }
+          - { os: windows-2025, target: windows, name: windows-x86_64, suffix: .exe }
+          - { os: windows-11-arm, target: windows, name: windows-arm64, suffix: .exe }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -138,8 +150,123 @@ jobs:
           project-dir: hello
           forge-ref: trunk
           target: ${{ matrix.target }}
+          artifact-name: minimal-${{ matrix.name }}
+      - name: The only release file is the program, and it runs
+        shell: bash
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+          VERSION: ${{ steps.forge.outputs.version }}
+        run: |
+          ls -l dist
+          files=(dist/*)
+          if [ "${#files[@]}" -ne 1 ] || [[ "${files[0]}" != *"$SUFFIX" ]]; then echo "expected one $SUFFIX file" >&2; exit 1; fi
+          mkdir unpacked
+          case "$SUFFIX" in
+            .zip) ditto -x -k "${files[0]}" unpacked; program="$(echo unpacked/*.app/Contents/MacOS/*)" ;;
+            .tar.gz) tar -xzf "${files[0]}" -C unpacked; program="$(find unpacked -type f -path '*/bin/*')" ;;
+            .exe) cp "${files[0]}" unpacked/; program="$(echo unpacked/*.exe)" ;;
+          esac
+          test "$("$program" --version | tr -d '\r')" = "$VERSION"
+          test "$("$program" --greet | tr -d '\r')" = "Hello, world!"
+          if [ "$SUFFIX" = .exe ]; then
+            code=0
+            "$program" --forge-install --quiet || code=$?
+            if [ "$code" -ne 2 ]; then echo "the minimal Hello has no setup, but --forge-install returned $code" >&2; exit 1; fi
+            test ! -e "$LOCALAPPDATA/Programs/hello-forge"
+          fi
+
+  # The packages of the full Hello, installed in clean containers: the installed app has to run.
+  packages:
+    needs: [build-hello-world-linux, build-hello-world-variant]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-linux-${{ matrix.arch }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-linux-${{ matrix.arch }}-pt-BR
+          path: dist-pt-BR
+      - name: Install the .deb on Ubuntu 24.04 and run the installed app
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /dist/hello-forge-*-linux-*.deb
+            hello-forge --version
+            test "$(hello-forge --greet)" = "Hello, world!"
+            pack="$(ls /dist/hello-forge-*-pt-BR.lang)"
+            sha="$(sha256sum "$pack" | cut -c1-12)"
+            mkdir -p /tmp/cache
+            cp "$pack" "/tmp/cache/pt-BR-$sha.lang"
+            test "$(FORGE_I18N_CACHE_DIR=/tmp/cache hello-forge --locale pt-BR --greet)" = "Olá, mundo!"
+          '
+      - name: Install the pt-BR .deb on Ubuntu 24.04 (empty cache, no pack server) and run it
+        run: |
+          docker run --rm -v "$PWD/dist-pt-BR:/dist-pt-BR:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /dist-pt-BR/hello-forge-*-pt-BR.deb
+            mkdir -p /tmp/empty-cache
+            export FORGE_I18N_CACHE_DIR=/tmp/empty-cache FORGE_I18N_BASE_URL=http://127.0.0.1:9/ LANG=en_US.UTF-8
+            test "$(hello-forge --greet)" = "Olá, mundo!"
+            test "$(hello-forge --locale en --greet)" = "Hello, world!"
+            test -z "$(ls -A /tmp/empty-cache)"
+            if ldd "$(command -v hello-forge)" | grep -q soup; then echo "the variant links libsoup" >&2; exit 1; fi
+          '
+      - name: Install the .rpm on Fedora 41 and run the installed app
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:41 bash -euc '
+            dnf install -y -q /dist/hello-forge-*-linux-*.rpm
+            test "$(hello-forge --greet)" = "Hello, world!"
+          '
+      - name: Install the pt-BR .rpm on Fedora 41 (empty cache, no pack server) and run it
+        run: |
+          docker run --rm -v "$PWD/dist-pt-BR:/dist-pt-BR:ro" fedora:41 bash -euc '
+            dnf install -y -q /dist-pt-BR/hello-forge-*-pt-BR.rpm
+            mkdir -p /tmp/empty-cache
+            export FORGE_I18N_CACHE_DIR=/tmp/empty-cache FORGE_I18N_BASE_URL=http://127.0.0.1:9/ LANG=en_US.UTF-8
+            test "$(hello-forge --greet)" = "Olá, mundo!"
+            test -z "$(ls -A /tmp/empty-cache)"
+          '
+
+  build-hello-world-variant:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: macos
+            artifact: dist-macos-pt-BR
+          - os: ubuntu-24.04
+            target: linux
+            artifact: dist-linux-x86_64-pt-BR
+          - os: ubuntu-24.04-arm
+            target: linux
+            artifact: dist-linux-arm64-pt-BR
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: camaleaun/forge-hello-world
+          ref: v0.5.0-rc.3
+          path: hello
+      - id: forge
+        uses: ./
+        with:
+          project-dir: hello
+          forge-ref: trunk
+          target: ${{ matrix.target }}
           locale: pt-BR
-          snap: 'false'
+          dmg: 'true'
+          deb: 'true'
+          rpm: 'true'
           artifact-name: ${{ matrix.artifact }}
       - name: Check the version output
         env:

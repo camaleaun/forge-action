@@ -2,7 +2,13 @@
 
 GitHub Actions for [forge](https://github.com/camaleaun/forge) apps.
 
-Status: macOS (arm64 `.dmg` + portable `.zip`) and Linux (x86_64 and arm64: `.deb`, `.rpm`, `.tar.gz`, `.snap`, and `.AppImage` on request) and Windows (x86_64 and arm64: `.exe` that installs itself, and `.msi` on request).
+By default each platform gets the program alone, and every package is asked for by name:
+
+| Platform | Always | On request |
+|---|---|---|
+| macOS (arm64) | `.zip` with the `.app` | `.dmg` |
+| Linux (x86_64 and arm64) | `.tar.gz` | `.deb`, `.rpm`, `.snap`, `.AppImage` |
+| Windows (x86_64 and arm64) | `.exe` | `.msi` |
 
 ## Build and package
 
@@ -18,15 +24,15 @@ jobs:
           forge-ref: trunk        # commit, tag or branch of camaleaun/forge
 ```
 
-Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `snap` (Linux only, default `true`), `snap-required` (Linux only, default `true`), `appimage` (Linux only, default `false`), `msi` (Windows only, default `false`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
+Inputs: `project-dir`, `forge-ref`, `node-version` (default 24), `target` (`macos` default, `linux` or `windows`), `dmg` (macOS only, default `false`), `deb` (Linux only, default `false`), `rpm` (Linux only, default `false`), `snap` (Linux only, default `false`), `snap-required` (Linux only, default `true`), `appimage` (Linux only, default `false`), `msi` (Windows only, default `false`), `locale` (a language variant, default empty), `artifact-name` (default `dist`). Output: `version`.
 The runner must match the target: the action fails early otherwise.
-The job uploads `dist/` with `<app>-<version>-darwin-arm64.dmg` and `.zip`. Without signing inputs the app is signed ad-hoc and not notarized (macOS asks the user to confirm on first launch).
+The job uploads `dist/` with `<app>-<version>-darwin-arm64.zip`, and `.dmg` with `dmg: true`. Without signing inputs the app is signed ad-hoc and not notarized (macOS asks the user to confirm on first launch).
 
 ## Linux and build matrix
 
 `target: linux` runs on `ubuntu-24.04` (x86_64) and `ubuntu-24.04-arm` (arm64). It installs GTK 4 and the build tools with apt, runs `forge build --target linux`, builds with cmake and packages with CPack plus forge's `scripts/linux-appimage.sh`. Files in `dist/`:
-`<app>-<version>-linux-<x86_64|arm64>.deb`, `.rpm`, `.tar.gz` and `.snap` (and `.AppImage` with `appimage: true`), plus the `*.lang` packs of an app with i18n.
-The `.snap` is built by `snapcore/action-build` (pinned by commit); pass `snap: false` to skip it. With `snap-required: false` a failed snap build (for example when the Snap Store is down) does not fail the job: the step shows a warning and the release simply has no `.snap`.
+`<app>-<version>-linux-<x86_64|arm64>.tar.gz`, `.deb` with `deb: true`, `.rpm` with `rpm: true`, `.snap` with `snap: true` and `.AppImage` with `appimage: true`, plus the `*.lang` packs of an app with i18n.
+The `.snap` is built by `snapcore/action-build` (pinned by commit), only with `snap: true`. With `snap-required: false` a failed snap build (for example when the Snap Store is down) does not fail the job: the step shows a warning and the release simply has no `.snap`.
 
 Artifact names must be unique per job, so give each matrix job its own `artifact-name` (`dist-macos`, `dist-linux-x86_64`, `dist-linux-arm64`):
 
@@ -61,7 +67,7 @@ jobs:
 
 | File | What it is |
 |---|---|
-| `<app>-<version>-windows-<x86_64\|arm64>.exe` | The app itself: runs without installing, or installs, updates and removes itself for the current user, no administrator needed (`--forge-install --quiet` does it without questions). Windows 10 or newer |
+| `<app>-<version>-windows-<x86_64\|arm64>.exe` | The app itself: runs without installing, or installs, updates and removes itself for the current user, no administrator needed (`--forge-install --quiet` does it without questions). An app with `"forge": { "install": false }` has no setup: the file is only the program. Windows 10 or newer |
 | `<app>-<version>-windows-<x86_64\|arm64>.msi` | Only with `msi: true`: installer for the whole machine, needs an administrator |
 
 The files are not signed: Windows shows a SmartScreen warning for a downloaded file (**More info**, then **Run anyway**).
@@ -85,10 +91,10 @@ The default package is English; it detects the system language and downloads the
           artifact-name: dist-macos-pt-BR     # artifact names stay yours; dist-<platform>-<tag> is the convention
 ```
 
-Every file name gets `-<tag>` before the extension: `<app>-<version>-darwin-arm64-pt-BR.dmg` and `.zip`, and `<app>-<version>-linux-<x86_64|arm64>-pt-BR.deb`, `.rpm`, `.tar.gz`, `.snap` and `.AppImage` with `appimage: true` (the internal package, snap and app names and the app id do not change). A variant job does not upload the `*.lang` packs again; the default job does. Name the variant artifacts so that `dist*` still matches them (`dist-macos-pt-BR`): the publish job merges them with the default files, and `forge manifest` lists them under `variants` in `latest.json`, leaving `platforms`, `packages` and `languages` as they were. The tag must look like a locale tag (`pt-BR`, `fr`, `zh-Hant-TW`) and be one of the app's language files, otherwise the build fails. With `locale` empty nothing changes from v1.2.x. Needs a forge that has `--bundle-locale` (`forge-ref` set to a recent commit).
+Every file name gets `-<tag>` before the extension: `<app>-<version>-darwin-arm64-pt-BR.zip` (and `-pt-BR.dmg` with `dmg: true`), and `<app>-<version>-linux-<x86_64|arm64>-pt-BR.tar.gz`, plus `.deb` with `deb: true`, `.rpm` with `rpm: true`, `.snap` with `snap: true` and `.AppImage` with `appimage: true` (the internal package, snap and app names and the app id do not change). A variant job does not upload the `*.lang` packs again; the default job does. Name the variant artifacts so that `dist*` still matches them (`dist-macos-pt-BR`): the publish job merges them with the default files, and `forge manifest` lists them under `variants` in `latest.json`, leaving `platforms`, `packages` and `languages` as they were. The tag must look like a locale tag (`pt-BR`, `fr`, `zh-Hant-TW`) and be one of the app's language files, otherwise the build fails. With `locale` empty nothing changes from v1.2.x. Needs a forge that has `--bundle-locale` (`forge-ref` set to a recent commit).
 
 ## Signing and notarization (optional)
-Pass the Apple credentials as inputs and the app and the `.dmg` are signed with a Developer ID, notarized and stapled:
+Pass the Apple credentials as inputs and the app (and the `.dmg`, with `dmg: true`) are signed with a Developer ID, notarized and stapled:
 
 ```yaml
       - uses: camaleaun/forge-action@v1
